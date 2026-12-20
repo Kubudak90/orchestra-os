@@ -1,3 +1,4 @@
+import { intake, type Picker } from "./intake.ts";
 import Fastify from "fastify";
 import ws from "@fastify/websocket";
 import files from "@fastify/static";
@@ -17,7 +18,7 @@ function str(x: unknown, length = 120) {
   );
   return x.trim();
 }
-export async function createApp(path = ":memory:") {
+export async function createApp(path = ":memory:", pick?: Picker) {
   const app = Fastify({ bodyLimit: 16384 });
   const db = new DatabaseSync(path);
   db.exec(`PRAGMA journal_mode=WAL;
@@ -56,6 +57,7 @@ export async function createApp(path = ":memory:") {
       check(req.headers["x-orchestra"] === "local", "İstek reddedildi");
   });
   await app.register(ws);
+  intake(app, db, log, pick);
   app.get("/live", { websocket: true }, (socket) => {
     socket.on("error", () => socket.terminate());
   });
@@ -178,10 +180,10 @@ export async function createApp(path = ":memory:") {
   if (existsSync(root)) await app.register(files, { root });
   return app;
 }
-export async function start(port = 4843) {
+export async function start(port = 4843, pick?: Picker) {
   const dir = process.env.ORCHESTRA_HOME || join(homedir(), ".orchestra-os");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const api = await createApp(join(dir, "studio.sqlite"));
+  const api = await createApp(join(dir, "studio.sqlite"), pick);
   const url = await api.listen({ port, host: "127.0.0.1" });
   return { url, api };
 }

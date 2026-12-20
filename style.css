@@ -338,3 +338,29 @@ aside select {
   font-size: 12px;
   padding: 10px 5px;
 }
+.delivery .links {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.delivery .links button:not(.primary) {
+  background: #edf1f8;
+}
+.delivery a {
+  color: #4c4fc2;
+  text-decoration: none;
+}
+.delivery pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 14px/1.7 system-ui;
+}
+.delivery button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+aside {
+  overflow: auto;
+}

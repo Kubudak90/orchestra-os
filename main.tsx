@@ -1,3 +1,5 @@
+import { Inbox } from "./Inbox.tsx";
+import { Inbox as Tray, Store } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -23,8 +25,19 @@ const pages = [
   "Denetim",
   "Varlıklar",
   "Günlük",
+  "Mac Depom",
+  "Mağazalar",
 ];
-const icons = [LayoutDashboard, Users, Layers, ShieldCheck, Box, History];
+const icons = [
+  LayoutDashboard,
+  Users,
+  Layers,
+  ShieldCheck,
+  Box,
+  History,
+  Tray,
+  Store,
+];
 function App() {
   const [c, company] = useState(1),
     [data, set] = useState<State>({ companies: [], jobs: [], events: [] }),
@@ -186,6 +199,7 @@ function App() {
         <nav>
           {pages.map((p, i) => {
             const I = icons[i];
+            if (i > 5 && c !== 1) return null;
             return (
               <button
                 key={i}
@@ -214,7 +228,14 @@ function App() {
           </button>
         </header>
         {err && !modal && <p>{err}</p>}
-        {page === 0 ? (
+        {page > 5 && c === 1 ? (
+          <Inbox
+            key={page}
+            jobs={jobs}
+            market={page === 7}
+            view={(id) => show("job", id)}
+          />
+        ) : page === 0 ? (
           <div className="grid">
             <div>
               <section className="map">
@@ -258,9 +279,9 @@ function App() {
                 {feed(5)}
               </section>
               <p>
-                Yerel çalışma · v0.1
+                Yerel çalışma · v0.2
                 <br />
-                AI bağlantıları ve yayın kapalı.
+                Ajanlar isteğe bağlı · Otomatik yayın kapalı.
               </p>
             </div>
           </div>

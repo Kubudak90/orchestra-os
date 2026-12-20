@@ -93,3 +93,108 @@ test("Local workflow", async (t) => {
     assert.equal((await state()).jobs.length, 4);
   });
 });
+import { writeFileSync, mkdirSync, utimesSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { release } from "./itch.ts";
+test("Depot to channel", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "depot-")),
+    dir = join(root, "incoming");
+  const prev = process.env.PATH;
+  mkdirSync(dir);
+  const zip = join(dir, "pack.zip");
+  function pack(file: string, body: string) {
+    writeFileSync(join(root, "info.md"), body);
+    execFileSync("zip", ["-q", file, "info.md"], { cwd: root });
+  }
+  pack(zip, "test");
+  const a = await createApp(join(root, "studio.sqlite"), async (mode) =>
+    mode === "file" ? zip : dir,
+  );
+  t.after(async () => {
+    process.env.PATH = prev;
+    await a.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const headers = { host: "127.0.0.1", "x-orchestra": "local" };
+  async function post(action: string, args = {}, url = "/inbox") {
+    return await a.inject({
+      method: "POST",
+      url,
+      headers,
+      payload: { action, c: 1, ...args },
+    });
+  }
+  async function feed() {
+    return (await a.inject({ url: "/inbox", headers })).json();
+  }
+  await t.test("import once", async () => {
+    utimesSync(zip, 1, 1);
+    await post("folder");
+    await post("file");
+    await post("scan");
+    const f = await feed();
+    assert.equal(f.items.length, 1);
+    assert.match(f.items[0].summary, /1 dosya/);
+  });
+  const { job: id, sha } = (await feed()).items[0];
+  await t.test("CLI contracts and no raw filename", async () => {
+    process.env.PATH = root + ":" + prev;
+    for (const name of ["butler", "gemini", "kimi"]) {
+      writeFileSync(join(root, name), '#!/bin/sh\necho "$@"\n', {
+        mode: 0o700,
+      });
+      const r = await post(name, { sha, target: "studio/game" });
+      assert.equal(r.statusCode, 200, r.body);
+      if (name === "butler") assert.equal(r.json().out, "status studio/game");
+    }
+    const d = (await feed()).items[0];
+    assert.match(d.kimi, /k3.1-pro/);
+    assert.match(d.gemini, /approval-mode plan/);
+    assert.ok(!d.gemini.includes("pack.zip"));
+    assert.equal(
+      (await post("butler", { target: "--invalid" })).statusCode,
+      400,
+    );
+  });
+  await t.test("Gumroad filtered response", async () => {
+    const old = process.env.GUMROAD_ACCESS_TOKEN;
+    process.env.GUMROAD_ACCESS_TOKEN = "test";
+    const mock = t.mock.method(globalThis, "fetch", async () =>
+      Response.json({
+        products: [{ name: "Demo", published: true, email: "secret" }],
+      }),
+    );
+    try {
+      assert.equal((await post("gumroad")).json().out, "Demo · Yayında");
+    } finally {
+      mock.mock.restore();
+      if (old === undefined) delete process.env.GUMROAD_ACCESS_TOKEN;
+      else process.env.GUMROAD_ACCESS_TOKEN = old;
+    }
+  });
+  await t.test("release guard", async () => {
+    const args = [String(id), zip, "studio/game:assets", "1.0.0"];
+    await assert.rejects(release(args, root), /denetim/);
+    for (const [stage, action] of ["start", "submit", "review"].entries()) {
+      const r = await post(
+        action,
+        { id, rev: 0, stage, note: "ok", clear: true, score: 95 },
+        "/action",
+      );
+      assert.equal(r.statusCode, 200, r.body);
+    }
+    await assert.rejects(release(args, root), /Özel/);
+    args[1] = join(root, "client.zip");
+    pack(args[1], "client");
+    const p = await release(args, root);
+    assert.ok(p.confirmation);
+    await assert.rejects(release([...args, "--send=wrong"], root), /eşleşmedi/);
+  });
+  await t.test("bad ZIP isolated", async () => {
+    writeFileSync(zip, "broken");
+    await post("file");
+    const f = await feed();
+    assert.equal(f.issues.length, 1);
+    assert.equal(f.items.length, 1);
+  });
+});
